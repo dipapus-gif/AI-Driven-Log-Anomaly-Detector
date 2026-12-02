@@ -2,15 +2,15 @@
 
 A native window around your deployed Log Anomaly Detector, with a space-themed sign-in.
 
-1. **Sign in.** The app opens on a sign-in screen. Use the same username and password as the website.
-   The first time, open **Change** under the form and enter your server address (for example
-   `https://your-app.vercel.app`). The app remembers the address and your username, never your password.
-2. **Dashboard.** After sign-in your dashboard opens in the same window, with a starfield and nebula behind it.
+1. **Sign in.** The app opens on a sign-in screen over a still photo of Earth rising above the Moon. Use the same
+   username and password as the website. The app remembers your username, never your password.
+2. **Dashboard.** After sign-in your dashboard opens in the same window, in black and purple with the same backdrop.
    It is the website's own dashboard, so everything there works the same.
-3. **Sign out** from the **App** menu (or the Sign out button in the dashboard). **App > Server settings...**
-   changes the server. **Create an account or reset password** on the sign-in screen opens the website's own pages.
+3. **Sign out** from the **App** menu (or the Sign out button in the dashboard). **Create an account or reset password**
+   on the sign-in screen opens the website's own pages.
 
-The app only talks to the server you set; every other link opens in your normal browser.
+The server address is built in: edit `config.js` before building to point at your own deployment (or set the
+`LOG_ANOMALY_SERVER` environment variable when you run it). Every other link opens in your normal browser.
 
 ## If sign-in says the address is behind Vercel's sign-in
 
@@ -32,7 +32,7 @@ npm test           # unit tests for the helper code
 
 GitHub builds them on its own Windows, Mac and Ubuntu machines.
 
-1. Push a version tag from this repo: `git tag v1.2.0 && git push origin v1.2.0`
+1. Push a version tag from this repo: `git tag v1.3.0 && git push origin v1.3.0`
    (or open the **Actions** tab, choose **Desktop app**, and press **Run workflow**).
 2. When the run finishes (about 5 to 10 minutes), download from the repo's **Releases** page (tag builds)
    or from the run's **Artifacts** (manual builds):
@@ -75,9 +75,12 @@ Output goes to `desktop/dist/`. Icons come from `build/icon.png`.
 | `main.js` | Window, sign-in call to `/api/login`, session check, sign out, theme injection |
 | `preload.js` | Gives the local sign-in page a small fixed API; the website gets none |
 | `login.html` | The sign-in screen |
-| `space.js` | The animated backdrop: stars, nebula, ringed planet, moon, shooting stars, rocket |
-| `space-theme.css` | Recolors the website's dashboard and adds the starfield behind it |
+| `config.js` | The built-in server address |
+| `assets/` | Sign-in and dashboard backgrounds, made by `tools/make_background.py` from the Selene Earthrise layers |
+| `space-theme.css` | Recolors the website's dashboard and puts the background behind it |
 | `lib.js` | Address checking and error messages (unit tested in `test/`) |
 
 The password is sent once, over https, to your server's `/api/login`, and is never stored. The app keeps only the
-session cookie your server sets. Animations pause when the window is hidden and stop if your system asks for reduced motion.
+session cookie your server sets.
+
+The background imagery comes from the Selene template; check its usage rights before distributing the app publicly.

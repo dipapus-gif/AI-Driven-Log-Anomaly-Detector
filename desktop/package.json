@@ -1,6 +1,6 @@
 {
   "name": "log-anomaly-detector-desktop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Desktop app for the Log Anomaly Detector platform: space-themed sign-in and dashboard",
   "main": "main.js",
   "author": {
@@ -18,7 +18,7 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
+    "electron": "^33.4.11",
     "electron-builder": "^25.0.0"
   },
   "build": {
@@ -34,8 +34,10 @@
       "preload.js",
       "lib.js",
       "login.html",
-      "space.js",
       "space-theme.css",
+      "config.js",
+      "assets/space.jpg",
+      "assets/space-dashboard.jpg",
       "build/icon.png"
     ],
     "artifactName": "Log-Anomaly-Detector-${version}-${os}-${arch}.${ext}",

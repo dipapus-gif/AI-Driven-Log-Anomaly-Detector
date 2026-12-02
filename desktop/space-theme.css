@@ -1,5 +1,5 @@
 /* Space theme for the dashboard. The desktop app injects this on top of the website's own
-   styles (it overrides the site's color variables) and adds a starfield canvas behind the page. */
+   styles (it overrides the site's color variables) and puts the Earthrise still behind the page. */
 
 :root:root:root {
   --ink: #f1edff;
@@ -19,15 +19,10 @@
   --bar-hot: #f472b6;
 }
 
-html { background: #05030d; }
+html { background: #05030d url("__SPACE_BG__") center / cover no-repeat fixed; }
 body { background: transparent !important; }
 
-#space-bg {
-  position: fixed; inset: 0; width: 100vw; height: 100vh;
-  z-index: -1; pointer-events: none; display: block;
-}
-
-/* Frosted glass so the stars show through the panels without hurting readability. */
+/* Frosted glass so the backdrop shows through the panels without hurting readability. */
 .card, .kpi, .stat, .top {
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
   backdrop-filter: blur(10px) saturate(1.25);

@@ -5,6 +5,6 @@ if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld("desktop", {
     getConfig: () => ipcRenderer.invoke("get-config"),
     login: (credentials) => ipcRenderer.invoke("login", credentials),
-    openSite: (server) => ipcRenderer.invoke("open-site", server),
+    openSite: () => ipcRenderer.invoke("open-site"),
   });
 }

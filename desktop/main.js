@@ -1,48 +1,58 @@
 // Desktop shell for the Log Anomaly Detector web platform.
 //
-// Flow: a native space-themed sign-in screen (login.html) signs in with the same username and
-// password as the website (POST /api/login), keeps the session cookie, and then opens the site's
-// dashboard in this window with a space theme layered on top. The app stays on the configured
-// server and sends every other link to the system browser.
+// Flow: a native sign-in screen (login.html) signs in with the same username and password as the
+// website (POST /api/login), keeps the session cookie, and then opens the site's dashboard in this
+// window with a space theme layered on top. The server address is built in (config.js), so there is
+// nothing to type or change in the app. The app stays on that server and sends every other link to
+// the system browser.
 const { app, BrowserWindow, Menu, ipcMain, shell, session } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { SERVER: BUILT_IN_SERVER } = require("./config");
 const { normalizeServer, classifyLoginResponse, networkMessage } = require("./lib");
 
 const LOGIN_PAGE = path.join(__dirname, "login.html");
+
+// The server comes from config.js. LOG_ANOMALY_SERVER (an environment variable) overrides it,
+// which is handy for trying a copy that runs on this computer.
+const checkedServer = normalizeServer(process.env.LOG_ANOMALY_SERVER || BUILT_IN_SERVER);
+const SERVER = checkedServer.server || "";
+const SERVER_PROBLEM = checkedServer.error || "";
+const SERVER_HOST = SERVER ? new URL(SERVER).host : "";
+
 const configFile = () => path.join(app.getPath("userData"), "config.json");
 let win = null;
 
-// ---- settings (server address and last username; never the password) -----------------------
+// ---- settings (only the last username; never the password) ---------------------------------------
 
-function readConfig() {
+function readUsername() {
   try {
     const c = JSON.parse(fs.readFileSync(configFile(), "utf8"));
-    return { server: typeof c.server === "string" ? c.server : "", username: typeof c.username === "string" ? c.username : "" };
-  } catch { return { server: "", username: "" }; }
+    return typeof c.username === "string" ? c.username : "";
+  } catch { return ""; }
 }
-function writeConfig(patch) {
+function writeUsername(username) {
   fs.mkdirSync(path.dirname(configFile()), { recursive: true });
-  fs.writeFileSync(configFile(), JSON.stringify({ ...readConfig(), ...patch }));
+  fs.writeFileSync(configFile(), JSON.stringify({ username }));
 }
-const readServer = () => readConfig().server;
 
 // ---- talking to the server -------------------------------------------------------------------
 
 // Uses the window's own cookie jar, so the session cookie from /api/login is what the dashboard sees.
-function api(server, route, init = {}) {
-  return session.defaultSession.fetch(server + route, { credentials: "include", signal: AbortSignal.timeout(15000), ...init });
+function api(route, init = {}) {
+  return session.defaultSession.fetch(SERVER + route, { credentials: "include", signal: AbortSignal.timeout(15000), ...init });
 }
 
-async function login(server, username, password) {
+async function login(username, password) {
+  if (!SERVER) return { error: SERVER_PROBLEM };
   let res;
   try {
-    res = await api(server, "/api/login", {
+    res = await api("/api/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password }),
     });
-  } catch (error) { return { error: networkMessage(error, server) }; }
+  } catch (error) { return { error: networkMessage(error, SERVER) }; }
 
   const contentType = res.headers.get("content-type") || "";
   let body = null;
@@ -50,53 +60,46 @@ async function login(server, username, password) {
   if (!res.ok) {
     return { error: classifyLoginResponse({ status: res.status, contentType, detail: body && typeof body.detail === "string" ? body.detail : "" }) };
   }
-  if (!body || typeof body.user !== "string") return { error: "That address does not look like a Log Anomaly Detector server." };
+  if (!body || typeof body.user !== "string") return { error: "The server does not look like a Log Anomaly Detector." };
   return { ok: true };
 }
 
 // ---- windows and pages --------------------------------------------------------------------------
 
 function showLogin(query = {}) { return win.loadFile(LOGIN_PAGE, { query }); }
-function openSite(server) { return win.loadURL(server); }
+function openSite() { return win.loadURL(SERVER); }
 
 async function start() {
-  const server = readServer();
-  if (!server) return showLogin();
+  if (!SERVER) return showLogin();
   try {
-    const res = await api(server, "/api/session");
-    if (res.ok) return openSite(server);   // still signed in from last time
+    const res = await api("/api/session");
+    if (res.ok) return openSite();   // still signed in from last time
     return showLogin();
   } catch { return showLogin({ failed: "1" }); }
 }
 
 async function signOut() {
-  const server = readServer();
-  if (server) {
-    try { await api(server, "/api/logout", { method: "POST" }); } catch { /* offline: just clear locally */ }
-    try { await session.defaultSession.clearStorageData({ origin: server, storages: ["cookies"] }); } catch { /* ignore */ }
+  if (SERVER) {
+    try { await api("/api/logout", { method: "POST" }); } catch { /* offline: just clear locally */ }
+    try { await session.defaultSession.clearStorageData({ origin: SERVER, storages: ["cookies"] }); } catch { /* ignore */ }
   }
   return showLogin();
 }
 
-// Layer the space look over the website: starfield canvas behind the page plus recolored panels.
-const THEME_CSS = fs.readFileSync(path.join(__dirname, "space-theme.css"), "utf8");
-const SPACE_JS = fs.readFileSync(path.join(__dirname, "space.js"), "utf8");
-const THEME_JS = `${SPACE_JS}
-;(function () {
-  if (document.getElementById("space-bg")) return;
-  var canvas = document.createElement("canvas");
-  canvas.id = "space-bg"; canvas.setAttribute("aria-hidden", "true");
-  document.body.insertBefore(canvas, document.body.firstChild);
-  document.documentElement.setAttribute("data-theme", "dark");
-  window.SpaceBackdrop.mount(canvas, { mode: "ambient" });
-})();`;
+// Layer the space look over the website: a still night-sky photo behind the page plus recolored,
+// frosted-glass panels. The photo is inlined into the CSS because the website cannot load local files.
+function dataUri(file, mime) {
+  try { return `data:${mime};base64,` + fs.readFileSync(path.join(__dirname, "assets", file)).toString("base64"); } catch { return ""; }
+}
+const THEME_CSS = fs.readFileSync(path.join(__dirname, "space-theme.css"), "utf8")
+  .replace("__SPACE_BG__", dataUri("space-dashboard.jpg", "image/jpeg"));
 
 function themeSite() {
-  const server = readServer();
   const url = win && win.webContents.getURL();
-  if (!server || !url || !url.startsWith(server)) return;
+  if (!SERVER || !url || !url.startsWith(SERVER)) return;
   win.webContents.insertCSS(THEME_CSS).catch(() => {});
-  win.webContents.executeJavaScript(THEME_JS).catch(() => {});
+  // The look is always dark.
+  win.webContents.executeJavaScript(`document.documentElement.setAttribute("data-theme", "dark")`).catch(() => {});
 }
 
 function createWindow() {
@@ -107,11 +110,10 @@ function createWindow() {
   });
   win.once("ready-to-show", () => win.show());
 
-  // Stay on the configured server (or the local sign-in page); everything else opens in the browser.
+  // Stay on the server (or the local sign-in page); everything else opens in the browser.
   win.webContents.on("will-navigate", (event, target) => {
-    const allowed = readServer();
     if (target.startsWith("file://")) return;
-    if (allowed && new URL(target).origin === allowed) return;
+    if (SERVER && new URL(target).origin === SERVER) return;
     event.preventDefault();
     if (/^https?:/.test(target)) shell.openExternal(target);
   });
@@ -137,29 +139,28 @@ function fromSignInPage(event) {
   } catch { return false; }
 }
 
-ipcMain.handle("get-config", (event) => (fromSignInPage(event) ? readConfig() : { server: "", username: "" }));
+ipcMain.handle("get-config", (event) =>
+  fromSignInPage(event)
+    ? { username: readUsername(), host: SERVER_HOST, problem: SERVER_PROBLEM }
+    : { username: "", host: "", problem: "" });
 
 ipcMain.handle("login", async (event, credentials) => {
   if (!fromSignInPage(event)) return { error: "Not allowed." };
-  const { server: input, username, password } = credentials || {};
-  const checked = normalizeServer(input);
-  if (checked.error) return checked;
+  const { username, password } = credentials || {};
   const name = String(username || "").trim();
   if (!name || !password) return { error: "Enter your username and password." };
-  const result = await login(checked.server, name, String(password));
+  const result = await login(name, String(password));
   if (!result.ok) return result;
-  writeConfig({ server: checked.server, username: name });
-  openSite(checked.server);
+  writeUsername(name);
+  openSite();
   return { ok: true };
 });
 
 // "Create an account or reset password": the website's own pages handle those.
-ipcMain.handle("open-site", (event, input) => {
+ipcMain.handle("open-site", (event) => {
   if (!fromSignInPage(event)) return { error: "Not allowed." };
-  const checked = normalizeServer(input);
-  if (checked.error) return checked;
-  writeConfig({ server: checked.server });
-  openSite(checked.server);
+  if (!SERVER) return { error: SERVER_PROBLEM };
+  openSite();
   return { ok: true };
 });
 
@@ -169,7 +170,6 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: "App", submenu: [
       { label: "Sign out", click: () => win && signOut() },
-      { label: "Server settings…", click: () => win && showLogin({ server: "1" }) },
       { label: "Reload", accelerator: "CmdOrCtrl+R", click: () => win && win.reload() },
       { type: "separator" }, { role: "quit" } ] },
     { role: "editMenu" },
