@@ -232,6 +232,20 @@
     .top .pill.hide-s { display: none; }
   }
 
+
+  /* the same moving scene sits behind the dashboard in dark mode, dimmed so the panels stay readable */
+  #app-view > .scene { position: fixed; display: none; filter: brightness(.58) saturate(1) blur(1px); --pos: 62% 30%; }
+  #app-view > .side, #app-view > .main { position: relative; z-index: 1; }
+  :root[data-theme="dark"] #app-view > .scene { display: block; }
+  :root[data-theme="dark"] #app-view :is(.card, .kpi, .stat, .top) { background: color-mix(in srgb, var(--panel) 60%, transparent); backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2); }
+  :root[data-theme="dark"] #app-view .side { background: color-mix(in srgb, var(--side) 70%, transparent); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #app-view > .scene { display: block; }
+    :root:not([data-theme="light"]) #app-view :is(.card, .kpi, .stat, .top) { background: color-mix(in srgb, var(--panel) 60%, transparent); backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2); }
+    :root:not([data-theme="light"]) #app-view .side { background: color-mix(in srgb, var(--side) 70%, transparent); }
+  }
+  @media (max-width: 700px) { #app-view > .scene { --pos: 50% 30%; } }
+
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; min-width: 0; }
   .card > h2, .card-h { font-size: 14px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -1522,7 +1536,7 @@ window.addEventListener("hashchange", () => {
   const NAMES = ["sky", "earth", "moonscape", "frame", "astronaut", "ground"];
   const size = window.matchMedia("(max-width: 700px)").matches ? "m" : "d";
   const scenes = [];
-  for (const host of [document.querySelector(".lp-hero"), document.querySelector("#login-view")]) {
+  for (const host of [document.querySelector(".lp-hero"), document.querySelector("#login-view"), document.querySelector("#app-view")]) {
     if (!host) continue;
     const scene = document.createElement("div");
     scene.className = "scene"; scene.setAttribute("aria-hidden", "true");

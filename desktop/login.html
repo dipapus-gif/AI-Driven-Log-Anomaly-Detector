@@ -22,7 +22,25 @@
     font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  main { position: relative; min-height: 100%; display: grid; place-items: center start; padding: 24px clamp(24px, 7vw, 120px); overflow-y: auto; }
+
+  /* The moving Earthrise scene: six layers drift at different speeds and shift with the pointer. */
+  .scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.4s ease; }
+  .scene.on { opacity: 1; }
+  .scene img { position: absolute; inset: -4%; width: 108%; height: 108%; object-fit: cover; object-position: 68% center;
+    transform: translate3d(calc(var(--mx, 0) * var(--d) * 1px), calc(var(--my, 0) * var(--d) * 1px), 0); will-change: transform; }
+  .scene .l-sky { --d: 6; animation: drift-sky 70s ease-in-out infinite alternate; }
+  .scene .l-earth { --d: 10; animation: drift-earth 55s ease-in-out infinite alternate; }
+  .scene .l-moonscape { --d: 16; animation: drift-moon 80s ease-in-out infinite alternate; }
+  .scene .l-frame { --d: 24; animation: drift-frame 45s ease-in-out infinite alternate; }
+  .scene .l-astronaut { --d: 20; animation: breathe 7s ease-in-out infinite alternate; }
+  .scene .l-ground { --d: 32; }
+  @keyframes drift-sky { from { scale: 1; } to { scale: 1.06; translate: -8px 4px; } }
+  @keyframes drift-earth { from { scale: 1; translate: 0 0; } to { scale: 1.035; translate: -10px 6px; } }
+  @keyframes drift-moon { from { translate: -10px 0; } to { translate: 10px 0; } }
+  @keyframes drift-frame { from { scale: 1; } to { scale: 1.025; } }
+  @keyframes breathe { from { translate: 0 0; } to { translate: 0 -3px; } }
+  .scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 55% 45%, transparent 45%, rgba(5,3,13,.7) 100%); }
+  main { position: relative; z-index: 1; min-height: 100%; display: grid; place-items: center start; padding: 24px clamp(24px, 7vw, 120px); overflow-y: auto; }
 
   .card {
     width: 100%; max-width: 410px; padding: 30px 30px 24px; border-radius: 18px;
@@ -145,6 +163,29 @@
       setBusy(false);
     }, function () { setError("Something went wrong. Try again."); setBusy(false); });
   });
+})();
+</script>
+<script>
+(function () {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;   // keep the still photo
+  var scene = document.createElement("div");
+  scene.className = "scene"; scene.setAttribute("aria-hidden", "true");
+  ["sky", "earth", "moonscape", "frame", "astronaut", "ground"].forEach(function (n) {
+    var img = new Image(); img.className = "l-" + n; img.alt = ""; img.src = "assets/layers/" + n + ".webp"; scene.appendChild(img);
+  });
+  document.body.insertBefore(scene, document.body.firstChild);
+  Promise.all([].map.call(scene.children, function (i) { return i.decode().catch(function () {}); }))
+    .then(function () { scene.classList.add("on"); });
+  var tx = 0, ty = 0, cx = 0, cy = 0;
+  function clamp(v) { return Math.max(-1, Math.min(1, v)); }
+  window.addEventListener("pointermove", function (e) { tx = clamp((e.clientX / innerWidth - .5) * 2); ty = clamp((e.clientY / innerHeight - .5) * 2); }, { passive: true });
+  (function tick() {
+    if (!document.hidden) {
+      cx += (tx - cx) * .06; cy += (ty - cy) * .06;
+      scene.style.setProperty("--mx", cx.toFixed(3)); scene.style.setProperty("--my", cy.toFixed(3));
+    }
+    requestAnimationFrame(tick);
+  })();
 })();
 </script>
 </body>

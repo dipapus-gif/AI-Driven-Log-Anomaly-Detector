@@ -1,6 +1,6 @@
 {
   "name": "log-anomaly-detector-desktop",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Desktop app for the Log Anomaly Detector platform: space-themed sign-in and dashboard",
   "main": "main.js",
   "author": {
@@ -38,6 +38,7 @@
       "config.js",
       "assets/space.jpg",
       "assets/space-dashboard.jpg",
+      "assets/layers/*.webp",
       "build/icon.png"
     ],
     "artifactName": "Log-Anomaly-Detector-${version}-${os}-${arch}.${ext}",
