@@ -218,6 +218,6 @@ def overview(account_id):
                   "max_llm_per_hour": LLM_MAX_PER_HOUR},
         "intel": {"mode": get_intel().mode, "providers": get_intel().providers()},
         "alert_webhook_configured": bool(config.get("alert_webhook")),
-        "connector": respond.connector_from_env().name,
+        "connector": respond.connector_from_env(account_id=account_id).name,
         "thresholds": config["thresholds"],
     }

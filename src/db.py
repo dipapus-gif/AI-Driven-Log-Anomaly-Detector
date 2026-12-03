@@ -77,6 +77,10 @@ def _schema(postgres: bool):
             expires_at DOUBLE PRECISION NOT NULL, used_at DOUBLE PRECISION,
             created_at DOUBLE PRECISION NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens (user_id, kind)",
+        f"""CREATE TABLE IF NOT EXISTS blocklist (
+            id {pk}, account_id BIGINT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
+            incident_id BIGINT, created_at DOUBLE PRECISION NOT NULL, added_by TEXT,
+            UNIQUE (account_id, kind, target))""",
         """CREATE TABLE IF NOT EXISTS account_config (
             account_id BIGINT PRIMARY KEY, config TEXT NOT NULL)""",
     ]

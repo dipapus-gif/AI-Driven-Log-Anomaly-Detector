@@ -7,9 +7,12 @@ model (the model only suggests):
   isolate_host   proposed, runs only after an analyst approves
   block_ip       proposed, runs only after an analyst approves
 
-Containment goes through a connector. The default connector is a dry run that changes
-nothing and says so; set RESPONSE_WEBHOOK_URL (and optionally RESPONSE_WEBHOOK_TOKEN) to
-have approved actions POSTed to your own firewall, EDR or SOAR endpoint.
+Containment goes through a connector, and approved actions really run:
+  * RESPONSE_WEBHOOK_URL (and optionally RESPONSE_WEBHOOK_TOKEN): approved actions are POSTed to
+    your own firewall, EDR or SOAR endpoint.
+  * otherwise the built-in connector puts the address or host on the account's enforcement list,
+    which firewalls and EDR tools pull from GET /api/blocklist (ingest-token auth).
+  * CONTAINMENT_DRY_RUN=1 turns execution off and only records what would have happened.
 
 Hosts listed in the account's protected_hosts are never isolated or blocked.
 Every step is recorded in the actions table with a history for audit.
@@ -37,7 +40,25 @@ class DryRunConnector:
         verb = "isolate host" if kind == "isolate_host" else "block address"
         return {"ok": True, "dry_run": True,
                 "message": f"DRY RUN: would {verb} {target}. No change was made. "
-                           f"Set RESPONSE_WEBHOOK_URL to connect a real firewall or EDR."}
+                           f"Unset CONTAINMENT_DRY_RUN to run approved actions."}
+
+
+class BuiltinConnector:
+    """Executes approved actions by adding them to the account's enforcement list (the blocklist feed)."""
+
+    name = "built-in blocklist"
+
+    def __init__(self, account_id, who=None):
+        self.account_id, self.who = account_id, who
+
+    def execute(self, kind, target, incident):
+        fresh = store.add_block(self.account_id, kind, target, incident.get("id"), self.who)
+        noun = "host" if kind == "isolate_host" else "address"
+        verb = "isolated" if kind == "isolate_host" else "blocked"
+        note = "" if fresh else " (it was already on the list)"
+        return {"ok": True, "dry_run": False,
+                "message": f"Executed: {noun} {target} is now {verb} on the enforcement list{note}. "
+                           f"Firewalls and EDR tools pick it up from the blocklist feed."}
 
 
 class WebhookConnector:
@@ -59,11 +80,15 @@ class WebhookConnector:
         return {"ok": ok, "dry_run": False, "message": f"Response endpoint answered HTTP {status}."}
 
 
-def connector_from_env(environ=None, sender=netguard.post_json):
+def connector_from_env(environ=None, sender=netguard.post_json, account_id=None, who=None):
     env = os.environ if environ is None else environ
+    if env.get("CONTAINMENT_DRY_RUN") == "1":
+        return DryRunConnector()
     url = env.get("RESPONSE_WEBHOOK_URL")
     if url and netguard.check_webhook_url(url) is None:
         return WebhookConnector(url, env.get("RESPONSE_WEBHOOK_TOKEN"), sender)
+    if account_id is not None:
+        return BuiltinConnector(account_id, who)
     return DryRunConnector()
 
 
@@ -172,7 +197,7 @@ def decide(account_id, action_id, approve, who, config, connector=None):
     if action["kind"] == "block_ip" and F.is_internal(action["target"]):
         raise ActionError("Internal addresses can't be blocked from here.")
 
-    connector = connector or connector_from_env()
+    connector = connector or connector_from_env(account_id=account_id, who=who)
     result = connector.execute(action["kind"], action["target"], incident)
     detail["result"] = result
     detail["connector"] = connector.name

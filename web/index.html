@@ -686,15 +686,20 @@ journalctl -f -t sshd | python src/tailer.py \
       <div data-view="settings" hidden class="stack">
         <div class="grid2">
           <div class="card">
-            <div class="card-h">Alerting</div>
-            <label for="s-webhook" style="margin-top:0">Alert webhook</label>
-            <input id="s-webhook" type="text" placeholder="https://hooks.example.com/…" autocomplete="off">
-            <p class="hint">HTTPS only. Receives a JSON message for every confirmed incident above the alert threshold.</p>
+            <div class="card-h">Slack alerts</div>
+            <ol class="hint" style="margin:0 0 12px;padding-left:18px">
+              <li>Open <b>api.slack.com/apps</b>, choose <b>Create New App</b>, then <b>From scratch</b>.</li>
+              <li>Open <b>Incoming Webhooks</b>, switch it on, then <b>Add New Webhook to Workspace</b> and pick a channel.</li>
+              <li>Copy the webhook URL and paste it below.</li>
+            </ol>
+            <label for="s-webhook" style="margin-top:0">Slack webhook URL</label>
+            <input id="s-webhook" type="text" placeholder="https://hooks.slack.com/services/…" autocomplete="off">
+            <p class="hint">HTTPS only. Any other webhook that accepts a JSON message works too. Every confirmed incident above the alert threshold is posted to the channel.</p>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
               <div><label for="s-alert">Alert at risk</label><input id="s-alert" type="number" min="0" max="100"></div>
               <div><label for="s-isolate">Needs approval at risk</label><input id="s-isolate" type="number" min="0" max="100"></div>
             </div>
-            <div class="row"><button id="s-save" class="primary">Save</button></div>
+            <div class="row"><button id="s-save" class="primary">Save</button><button id="s-test">Send test message</button></div>
             <p class="hint" id="s-note"></p>
           </div>
           <div class="card">
@@ -702,6 +707,12 @@ journalctl -f -t sshd | python src/tailer.py \
             <p class="d">The demo environment loads weeks of normal traffic, then a live window with four attacks and two harmless look-alikes (a backup job, an admin working late). It replaces this account's data.</p>
             <div class="row"><button id="p-demo" class="primary">Load demo environment</button><button id="p-reset">Delete all data</button></div>
           </div>
+        </div>
+        <div class="card">
+          <div class="card-h">Enforcement list <span>what approved containment has changed</span></div>
+          <p class="d">When an analyst approves a block or isolate, the address or host is added here and goes live at once in the feed. Point a firewall or EDR at <code>/api/blocklist</code> (blocked addresses) or <code>/api/blocklist?kind=hosts</code> (isolated hosts) with an ingest token as a Bearer token, and it enforces the list.</p>
+          <div class="tablewrap"><table id="bl-table"></table></div>
+          <p class="hint" id="bl-note"></p>
         </div>
         <div class="card">
           <div class="card-h">Registered jobs, directory and protected hosts <span>advanced, JSON</span></div>
@@ -1047,7 +1058,7 @@ async function refreshOverview() {
     ["Threat intelligence", (o.intel.providers && o.intel.providers.length) ? o.intel.providers.join(", ") : "Demo feed only"],
     ["Baseline", o.model ? `${fmt(o.model.n_windows, 0)} activity windows, trained ${ago(o.model.trained_at)}` : "Not trained"],
     ["Alert webhook", o.alert_webhook_configured ? "Configured" : "Not configured"],
-    ["Containment", o.connector === "dry-run" ? "Dry run. Approved actions are recorded, not executed." : o.connector],
+    ["Containment", o.connector === "dry-run" ? "Dry run. Approved actions are recorded, not executed." : o.connector === "webhook" ? "Live. Approved actions are sent to your firewall or EDR endpoint." : "Live. Approved actions run and go on the enforcement list."],
     ["Thresholds", `Alert at ${o.thresholds.alert}, approval from ${o.thresholds.isolate}`],
   ];
   sys.replaceChildren(...rows.map(([k, v]) => { const r = el("div", "hbar"); r.style.gridTemplateColumns = "120px 1fr"; r.append(el("span", "why", k), el("span", "", v)); return r; }));
@@ -1194,7 +1205,7 @@ function actionRow(a) {
     const yes = el("button", "danger", "Approve"); yes.type = "button";
     const no = el("button", "", "Reject"); no.type = "button";
     const decide = (verb) => async () => {
-      if (verb === "approve" && !confirm(`${label} ${a.target}? This runs the configured containment connector.`)) return;
+      if (verb === "approve" && !confirm(`${label} ${a.target}? This runs for real: it is added to the enforcement list or sent to your endpoint.`)) return;
       [yes, no].forEach((b) => (b.disabled = true));
       try {
         const r = await pPost(`/actions/${a.id}/${verb}`);
@@ -1406,6 +1417,27 @@ async function refreshConfig() {
   $("#s-webhook").value = currentConfig.alert_webhook || "";
   $("#s-alert").value = currentConfig.thresholds.alert;
   $("#s-isolate").value = currentConfig.thresholds.isolate;
+  refreshBlocklist();
+}
+async function refreshBlocklist() {
+  let entries = [];
+  try { entries = (await pApi("/blocklist")).entries; } catch (e) { if (e instanceof SignedOut) return; }
+  const t = $("#bl-table");
+  if (!entries.length) { t.replaceChildren(el("tbody", "", "")); $("#bl-note").textContent = "Nothing has been blocked or isolated yet."; return; }
+  $("#bl-note").textContent = "";
+  const head = el("thead"); const hr = el("tr"); ["Action", "Target", "Added", ""].forEach((h) => hr.append(el("th", "", h))); head.append(hr);
+  const body = el("tbody");
+  for (const e of entries) {
+    const tr = el("tr"); const btn = el("button", "", "Remove");
+    btn.addEventListener("click", async () => {
+      if (!confirm(`Remove ${e.target} from the enforcement list? It will leave the feed straight away.`)) return;
+      try { await pApi(`/blocklist/${e.id}`, { method: "DELETE" }); refreshBlocklist(); } catch (err) { if (!(err instanceof SignedOut)) note("#bl-note", err.message, "err"); }
+    });
+    const td = el("td"); td.append(btn);
+    tr.append(el("td", "", e.kind === "isolate_host" ? "Isolate host" : "Block address"), el("td", "", e.target), el("td", "", new Date(e.created_at * 1000).toLocaleString()), td);
+    body.append(tr);
+  }
+  t.replaceChildren(head, body);
 }
 function note(id, msg, kind) { const n = $(id); n.textContent = msg; n.style.color = kind === "err" ? "var(--warn)" : "var(--ok)"; }
 $("#s-save").addEventListener("click", async () => {
@@ -1414,6 +1446,11 @@ $("#s-save").addEventListener("click", async () => {
   cfg.thresholds = { alert: Number($("#s-alert").value), isolate: Number($("#s-isolate").value) };
   try { currentConfig = await pApi("/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) }); await refreshConfig(); note("#s-note", "Saved. Applies to the next investigation."); refreshOverview(); }
   catch (e) { if (!(e instanceof SignedOut)) note("#s-note", e.message, "err"); }
+});
+$("#s-test").addEventListener("click", async () => {
+  note("#s-note", "Sending…");
+  try { await pApi("/alert/test", { method: "POST" }); note("#s-note", "Test message sent. Check your Slack channel."); }
+  catch (e) { if (!(e instanceof SignedOut)) note("#s-note", e.message + " (Save the URL first, then test.)", "err"); }
 });
 $("#p-config-save").addEventListener("click", async () => {
   let cfg;

@@ -187,7 +187,7 @@ def test_demo_detects_attacks_and_gates_isolation(alice):
     pending = [a for a in actions if a["status"] == "pending_approval"]
     if pending:
         r = alice.post(f"/api/platform/actions/{pending[0]['id']}/approve").json()
-        assert r["status"] == "executed" and r["detail"]["connector"] == "dry-run"
+        assert r["status"] == "executed" and r["detail"]["connector"] == "built-in blocklist"
         assert alice.post(f"/api/platform/actions/{pending[0]['id']}/approve").status_code == 409
     report = alice.get(f"/api/platform/incidents/{incidents[0]['id']}/report.md")
     assert report.status_code == 200 and "Incident" in report.text
@@ -434,3 +434,57 @@ def test_growing_attack_is_reinvestigated_with_the_full_picture(database):
     final = store.get_incident(acct, iid)
     assert final["evidence"]["meta"]["n_events"] >= 60
     assert "brute" in (final["report"]["title"] + " ".join(final["report"]["mitre"])).lower()
+
+
+# ---- containment that really executes ---------------------------------------
+
+def test_builtin_connector_executes_and_feeds_the_blocklist(alice, monkeypatch):
+    monkeypatch.delenv("CONTAINMENT_DRY_RUN", raising=False)
+    account_id = store.list_blocks.__globals__["db"].run("SELECT id FROM users WHERE username = ?", ("alice",), fetch="one")["id"]
+    connector = respond.connector_from_env(environ={}, account_id=account_id, who="alice")
+    assert connector.name == "built-in blocklist"
+    first = connector.execute("block_ip", "203.0.113.9", {"id": 1})
+    assert first["ok"] and not first["dry_run"] and "blocked" in first["message"]
+    assert "already on the list" in connector.execute("block_ip", "203.0.113.9", {"id": 1})["message"]
+    connector.execute("isolate_host", "web-01", {"id": 1})
+
+    token = alice.post("/api/platform/tokens", json={}).json()["token"]
+    anon = TestClient(api.app)
+    assert anon.get("/api/blocklist").status_code == 401
+    feed = anon.get("/api/blocklist", headers={"Authorization": f"Bearer {token}"})
+    assert feed.status_code == 200 and feed.text == "203.0.113.9\n"
+    hosts = anon.get("/api/blocklist?kind=hosts", headers={"Authorization": f"Bearer {token}"})
+    assert hosts.text == "web-01\n"
+
+    entries = alice.get("/api/platform/blocklist").json()["entries"]
+    assert {e["target"] for e in entries} == {"203.0.113.9", "web-01"}
+    assert alice.delete(f"/api/platform/blocklist/{entries[0]['id']}").json() == {"removed": True}
+    assert alice.delete("/api/platform/blocklist/999999").status_code == 404
+
+
+def test_blocklist_is_per_account(app):
+    a, b = signup(app, "alice"), signup(app, "bob")
+    ids = {n: store.list_blocks.__globals__["db"].run("SELECT id FROM users WHERE username = ?", (n,), fetch="one")["id"] for n in ("alice", "bob")}
+    respond.BuiltinConnector(ids["alice"]).execute("block_ip", "198.51.100.7", {"id": 1})
+    assert a.get("/api/platform/blocklist").json()["entries"] != []
+    assert b.get("/api/platform/blocklist").json()["entries"] == []
+
+
+def test_dry_run_switch_and_webhook_take_priority(monkeypatch):
+    assert respond.connector_from_env(environ={"CONTAINMENT_DRY_RUN": "1"}, account_id=1).name == "dry-run"
+    hooked = respond.connector_from_env(environ={"RESPONSE_WEBHOOK_URL": "https://fw.example.com/hook"}, account_id=1)
+    assert hooked.name == "webhook"
+
+
+def test_slack_test_message(alice, monkeypatch):
+    assert alice.post("/api/platform/alert/test").status_code == 409          # nothing saved yet
+    sent = []
+    monkeypatch.setattr(netguard, "post_json", lambda url, payload, headers=None, **kw: sent.append((url, payload)) or 200)
+    monkeypatch.setattr(netguard, "check_webhook_url", lambda url: None)
+    cfg = alice.get("/api/platform/config").json()
+    cfg["alert_webhook"] = "https://hooks.slack.com/services/T000/B000/XXXX"
+    assert alice.put("/api/platform/config", json=cfg).status_code == 200
+    assert alice.post("/api/platform/alert/test").json()["sent"] is True
+    assert sent and sent[0][0].startswith("https://hooks.slack.com/") and "Test alert" in sent[0][1]["text"]
+    monkeypatch.setattr(netguard, "post_json", lambda *a, **k: 404)
+    assert alice.post("/api/platform/alert/test").status_code == 502

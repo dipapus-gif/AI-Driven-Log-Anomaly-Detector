@@ -441,11 +441,32 @@ def update_action(account_id, action_id, status, detail):
            (status, json.dumps(detail), account_id, action_id))
 
 
+# ---- enforcement list (what approved containment actually changes) ----------
+
+def add_block(account_id, kind, target, incident_id=None, who=None):
+    """Put a source address or host on the account's enforcement list. Returns True if it was new."""
+    return db.run("INSERT INTO blocklist (account_id, kind, target, incident_id, created_at, added_by) "
+                  "VALUES (?,?,?,?,?,?) ON CONFLICT (account_id, kind, target) DO NOTHING",
+                  (account_id, kind, str(target), incident_id, time.time(), who), fetch="count") > 0
+
+
+def list_blocks(account_id, kind=None):
+    if kind:
+        return db.run("SELECT id, kind, target, incident_id, created_at, added_by FROM blocklist "
+                      "WHERE account_id = ? AND kind = ? ORDER BY id DESC", (account_id, kind), fetch="all")
+    return db.run("SELECT id, kind, target, incident_id, created_at, added_by FROM blocklist "
+                  "WHERE account_id = ? ORDER BY id DESC", (account_id,), fetch="all")
+
+
+def remove_block(account_id, block_id):
+    return db.run("DELETE FROM blocklist WHERE account_id = ? AND id = ?", (account_id, block_id), fetch="count") > 0
+
+
 # ---- housekeeping ----------------------------------------------------------
 
 def delete_account_data(account_id):
     """Remove an account's events, incidents, actions and trained model (not its login)."""
-    for table in ("events", "incidents", "actions", "models"):
+    for table in ("events", "incidents", "actions", "models", "blocklist"):
         db.run(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))
     _model_cache.pop(account_id, None)
 

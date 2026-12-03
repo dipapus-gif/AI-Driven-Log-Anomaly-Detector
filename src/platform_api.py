@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 import agent
 import auth
+import netguard
 import respond
 import soc
 import store
@@ -79,6 +80,17 @@ def create_router(require_user):
             return await run_in_threadpool(work)
         except soc.SocError as exc:
             raise _fail(exc)
+
+    # ---- enforcement list feed (token auth, for firewalls and EDR tools) ---
+
+    @router.get("/api/blocklist", response_class=PlainTextResponse)
+    async def blocklist_feed(request: Request, kind: Literal["ips", "hosts"] = "ips"):
+        """Plain text, one entry per line: the addresses (or hosts) approved containment has blocked."""
+        account_id = await run_in_threadpool(store.account_for_token, _bearer(request))
+        if account_id is None:
+            raise HTTPException(401, "Missing or invalid ingest token.")
+        rows = await run_in_threadpool(store.list_blocks, account_id, "block_ip" if kind == "ips" else "isolate_host")
+        return PlainTextResponse("".join(r["target"] + "\n" for r in rows), headers={"Cache-Control": "no-store"})
 
     # ---- dashboard (session auth) -----------------------------------------
 
@@ -170,6 +182,31 @@ def create_router(require_user):
     @router.get("/api/platform/actions")
     def actions(status: Optional[str] = None, user=Depends(require_user)):
         return {"actions": store.list_actions(user.id, status=status)}
+
+    @router.get("/api/platform/blocklist")
+    def blocklist(user=Depends(require_user)):
+        return {"entries": store.list_blocks(user.id)}
+
+    @router.delete("/api/platform/blocklist/{block_id}")
+    def unblock(block_id: int, user=Depends(require_user)):
+        if not store.remove_block(user.id, block_id):
+            raise HTTPException(404, "No such entry.")
+        return {"removed": True}
+
+    @router.post("/api/platform/alert/test")
+    def test_alert(user=Depends(require_user)):
+        """Send a clearly-labelled test message to the saved alert webhook (works with Slack incoming webhooks)."""
+        url = store.get_config(user.id).get("alert_webhook")
+        if not url:
+            raise HTTPException(409, "Save an alert webhook first.")
+        text = ":white_check_mark: Test alert from Log Anomaly Detector. If you can read this, alerts will arrive here."
+        try:
+            status = netguard.post_json(url, {"text": text, "content": text})
+        except netguard.WebhookError as exc:
+            raise HTTPException(502, str(exc))
+        if not 200 <= status < 300:
+            raise HTTPException(502, f"The webhook answered HTTP {status}. Check the URL.")
+        return {"sent": True, "status": status}
 
     @router.get("/api/platform/config")
     def get_config(user=Depends(require_user)):
