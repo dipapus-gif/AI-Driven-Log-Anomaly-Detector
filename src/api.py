@@ -539,3 +539,15 @@ async def _soc_error(_request, exc):
 @app.get("/")
 def index():
     return FileResponse(WEB_DIR / "index.html")
+
+
+_BACKGROUNDS = {"earthrise.jpg", "earthrise-m.jpg"}
+
+
+@app.get("/bg/{name}")
+def background(name: str):
+    """The cover and sign-in page photos. A fixed allow-list, so no path can be requested."""
+    if name not in _BACKGROUNDS:
+        raise HTTPException(404, "Not found")
+    return FileResponse(WEB_DIR / "bg" / name, media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
