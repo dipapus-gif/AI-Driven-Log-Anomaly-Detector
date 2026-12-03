@@ -20,7 +20,7 @@ def composite(layers):
     return base.convert("RGB")
 
 
-def grade(im, strength=1.0):
+def grade(im, strength=1.0, vignette=True):
     a = np.asarray(im, dtype=np.float32) / 255.0
     lum = (a * [0.2126, 0.7152, 0.0722]).sum(axis=2, keepdims=True)
     shadow = np.clip(1.0 - lum * 2.2, 0, 1) ** 1.5      # strongest in the darks
@@ -32,6 +32,8 @@ def grade(im, strength=1.0):
     a[..., 1] = a[..., 1] * (1 - 0.18 * sky[..., 0] * strength)
     a = np.clip(a, 0, 1)
     a = a * (1 - 0.06 * strength) + np.array([0.20, 0.06, 0.35], dtype=np.float32) * 0.06 * strength
+    if not vignette:
+        return Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
     h, w = a.shape[:2]
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     d = np.sqrt(((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2)

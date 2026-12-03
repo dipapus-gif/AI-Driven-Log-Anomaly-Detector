@@ -551,3 +551,16 @@ def background(name: str):
         raise HTTPException(404, "Not found")
     return FileResponse(WEB_DIR / "bg" / name, media_type="image/jpeg",
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+_LAYERS = {"sky", "earth", "moonscape", "frame", "astronaut", "ground"}
+
+
+@app.get("/bg/layers/{size}/{name}")
+def background_layer(size: str, name: str):
+    """The moving background's layer images. Fixed allow-lists, so no path can be requested."""
+    stem = name[:-5] if name.endswith(".webp") else ""
+    if size not in {"d", "m"} or stem not in _LAYERS:
+        raise HTTPException(404, "Not found")
+    return FileResponse(WEB_DIR / "bg" / "layers" / size / f"{stem}.webp", media_type="image/webp",
+                        headers={"Cache-Control": "public, max-age=86400"})

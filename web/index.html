@@ -80,6 +80,24 @@
   /* ---------- landing ---------- */
   .lp-hero { color: #ece9fb; position: relative; overflow: hidden; border-bottom: 1px solid #2a2468;
     background: #07040f url(/bg/earthrise.jpg) 62% 30% / cover no-repeat; }
+
+  /* ---------- moving Earthrise scene (layers drift and shift with the pointer or phone tilt) ---------- */
+  .scene { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.4s ease; --pos: 62% 30%; }
+  .scene.on { opacity: 1; }
+  .scene img { position: absolute; inset: -4%; width: 108%; height: 108%; object-fit: cover; object-position: var(--pos);
+    transform: translate3d(calc(var(--mx, 0) * var(--d) * 1px), calc(var(--my, 0) * var(--d) * 1px), 0); will-change: transform; }
+  .scene .l-sky { --d: 6; animation: drift-sky 70s ease-in-out infinite alternate; }
+  .scene .l-earth { --d: 10; animation: drift-earth 55s ease-in-out infinite alternate; }
+  .scene .l-moonscape { --d: 16; animation: drift-moon 80s ease-in-out infinite alternate; }
+  .scene .l-frame { --d: 24; animation: drift-frame 45s ease-in-out infinite alternate; }
+  .scene .l-astronaut { --d: 20; animation: breathe 7s ease-in-out infinite alternate; }
+  .scene .l-ground { --d: 32; }
+  @keyframes drift-sky { from { scale: 1; } to { scale: 1.06; translate: -8px 4px; } }
+  @keyframes drift-earth { from { scale: 1; translate: 0 0; } to { scale: 1.035; translate: -10px 6px; } }
+  @keyframes drift-moon { from { translate: -10px 0; } to { translate: 10px 0; } }
+  @keyframes drift-frame { from { scale: 1; } to { scale: 1.025; } }
+  @keyframes breathe { from { translate: 0 0; } to { translate: 0 -3px; } }
+  .scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 55% 45%, transparent 45%, rgba(7,4,15,.7) 100%); }
   .field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
   .lp-hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
     background: linear-gradient(90deg, rgba(10,8,32,.86) 0%, rgba(10,8,32,.5) 48%, rgba(10,8,32,0) 100%),
@@ -158,11 +176,14 @@
   /* ---------- sign in ---------- */
   #login-view { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; position: relative; overflow: hidden;
     background: #07040f url(/bg/earthrise.jpg) 66% center / cover no-repeat; }
+  #login-view .scene { --pos: 66% center; }
   #login-view::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
     background: radial-gradient(ellipse at center, rgba(7,4,15,.55) 0%, rgba(7,4,15,.15) 70%); }
   @media (max-width: 700px) {
     .lp-hero { background-image: url(/bg/earthrise-m.jpg); background-position: 50% 20%; }
     #login-view { background-image: url(/bg/earthrise-m.jpg); background-position: 50% 30%; }
+    .lp-hero .scene { --pos: 50% 20%; }
+    #login-view .scene { --pos: 50% 30%; }
   }
   .auth { width: 100%; max-width: 400px; position: relative; z-index: 2; }
   .auth .brand { color: #ece9fb; justify-content: center; margin-bottom: 18px; }
@@ -1494,6 +1515,42 @@ async function handleVerifyLink(token) {
 window.addEventListener("hashchange", () => {
   if (/^#\/(verify|reset)\//.test(location.hash)) { location.reload(); return; } // an emailed link opened in this tab
   if (!$("#app-view").hidden) showPage((location.hash || "").replace("#/", "")); });
+
+/* ---------- moving background: Earthrise layers with slow drift and pointer / tilt parallax ---------- */
+(function () {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;   // keep the still photo
+  const NAMES = ["sky", "earth", "moonscape", "frame", "astronaut", "ground"];
+  const size = window.matchMedia("(max-width: 700px)").matches ? "m" : "d";
+  const scenes = [];
+  for (const host of [document.querySelector(".lp-hero"), document.querySelector("#login-view")]) {
+    if (!host) continue;
+    const scene = document.createElement("div");
+    scene.className = "scene"; scene.setAttribute("aria-hidden", "true");
+    for (const n of NAMES) {
+      const img = new Image();
+      img.className = "l-" + n; img.alt = ""; img.decoding = "async"; img.src = `/bg/layers/${size}/${n}.webp`;
+      scene.appendChild(img);
+    }
+    host.prepend(scene); scenes.push(scene);
+  }
+  if (!scenes.length) return;
+  Promise.all([...scenes[0].children].map(i => i.decode().catch(() => null))).then(() => scenes.forEach(s => s.classList.add("on")));
+
+  let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  window.addEventListener("pointermove", e => { if (e.pointerType === "touch") return; tx = clamp((e.clientX / innerWidth - .5) * 2); ty = clamp((e.clientY / innerHeight - .5) * 2); }, { passive: true });
+  window.addEventListener("deviceorientation", e => { if (e.gamma == null) return; tx = clamp(e.gamma / 25); ty = clamp(((e.beta || 0) - 45) / 25); }, { passive: true });
+  function tick() {
+    raf = 0;
+    if (document.hidden) return;
+    cx += (tx - cx) * .06; cy += (ty - cy) * .06;
+    for (const s of scenes) { s.style.setProperty("--mx", cx.toFixed(3)); s.style.setProperty("--my", cy.toFixed(3)); }
+    raf = requestAnimationFrame(tick);
+  }
+  const start = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  document.addEventListener("visibilitychange", start);
+  start();
+})();
 </script>
 </body>
 </html>
