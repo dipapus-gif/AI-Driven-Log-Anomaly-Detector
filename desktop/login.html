@@ -39,6 +39,9 @@
   @keyframes drift-moon { from { translate: -10px 0; } to { translate: 10px 0; } }
   @keyframes drift-frame { from { scale: 1; } to { scale: 1.025; } }
   @keyframes breathe { from { translate: 0 0; } to { translate: 0 -3px; } }
+  .scene::before { content: ""; position: absolute; top: 12%; left: 72%; width: 150px; height: 2px; z-index: 2; opacity: 0; border-radius: 2px;
+    background: linear-gradient(90deg, #fff, rgba(255,255,255,0)); transform: rotate(-32deg); animation: shoot 11s linear infinite; }
+  @keyframes shoot { 0%, 86% { opacity: 0; translate: 0 0; } 88% { opacity: .95; } 100% { opacity: 0; translate: -340px 212px; } }
   .scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 55% 45%, transparent 45%, rgba(5,3,13,.7) 100%); }
   main { position: relative; z-index: 1; min-height: 100%; display: grid; place-items: center start; padding: 24px clamp(24px, 7vw, 120px); overflow-y: auto; }
 
